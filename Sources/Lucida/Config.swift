@@ -62,7 +62,7 @@ public struct LucidaConfig {
     public var clock: LucidaClock = SystemClock()
     public var lifecycle: LifecycleSource? = NotificationLifecycleSource()
 
-    public init(apiKey: String, apiHost: URL = URL(string: "https://app.lucida.dev")!) {
+    public init(apiKey: String, apiHost: URL = URL(string: "https://capture.lucidace.com")!) {
         self.apiKey = apiKey
         self.apiHost = apiHost
     }
