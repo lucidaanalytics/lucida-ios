@@ -43,6 +43,11 @@ enum UIKitAnchors {
 
 /// Full-window overlay that only takes touches on its bubble and dot; everything else reaches the app.
 final class AnchoredStepView: UIView {
+    #if os(tvOS)
+    static let defaultBackground = UIColor.white // tvOS has no systemBackground
+    #else
+    static let defaultBackground = UIColor.systemBackground
+    #endif
     private let bubble = UIView()
     private let dot = UIButton(type: .custom)
     private weak var target: UIView?
@@ -67,7 +72,7 @@ final class AnchoredStepView: UIView {
         backgroundColor = .clear
         let t = UIKitGuidePresenter.tokens(g, traits)
         let s = g.steps[step]
-        bubble.backgroundColor = UIKitGuidePresenter.color(t.background) ?? .systemBackground
+        bubble.backgroundColor = UIKitGuidePresenter.color(t.background) ?? AnchoredStepView.defaultBackground
         bubble.layer.cornerRadius = CGFloat(t.radius ?? 10)
         bubble.layer.shadowOpacity = 0.25
         bubble.layer.shadowRadius = 8
