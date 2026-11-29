@@ -45,7 +45,7 @@ enum ReplayTelemetrySink {
 public final class LucidaURLProtocol: URLProtocol {
     private static let handled = "lucida.replay.handled"
     private static let session = URLSession(configuration: .default, delegate: Forwarder(), delegateQueue: nil)
-    private var task: URLSessionDataTask?
+    private var dataTask: URLSessionDataTask?
     private var startMs: Int64 = 0
     private var status = 0
     private var responded = false
@@ -64,11 +64,11 @@ public final class LucidaURLProtocol: URLProtocol {
         startMs = Int64(Date().timeIntervalSince1970 * 1000)
         let t = Self.session.dataTask(with: r as URLRequest)
         Forwarder.register(t, self)
-        task = t
+        dataTask = t
         t.resume()
     }
 
-    override public func stopLoading() { task?.cancel() }
+    override public func stopLoading() { dataTask?.cancel() }
 
     /// The response goes to the client once, before any data (read from the task, so no completion-handler delegate is needed).
     fileprivate func respond(_ task: URLSessionTask) {
