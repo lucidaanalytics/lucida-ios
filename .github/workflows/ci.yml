@@ -15,3 +15,7 @@ jobs:
       - run: swift test
       # swift test runs on macOS, where the UIKit adapters (#if canImport(UIKit)) are skipped: compile them for iOS too.
       - run: xcodebuild build -quiet -scheme Lucida -destination "generic/platform=iOS Simulator"
+      # tvOS drops touch capture and WebKit; watchOS has no UIApplication/UIView (WatchKit lifecycle only).
+      - run: xcodebuild build -quiet -scheme Lucida -destination "generic/platform=tvOS Simulator"
+      - run: xcodebuild build -quiet -scheme Lucida -destination "generic/platform=watchOS Simulator"
+      - run: xcodebuild build -quiet -scheme Lucida -destination "generic/platform=visionOS Simulator"

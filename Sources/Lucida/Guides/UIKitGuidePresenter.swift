@@ -1,4 +1,4 @@
-#if canImport(UIKit)
+#if canImport(UIKit) && !os(watchOS)
 import UIKit
 
 /// Guide steps as a UIAlertController on the top view controller (banners and announcements as an

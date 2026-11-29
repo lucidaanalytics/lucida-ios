@@ -20,6 +20,8 @@ struct RemoteReplayConfig: Equatable {
     /// Native ids of fields captured encrypted (P-L12); off unless `exposureKey` is present too.
     var exposureFields: [String] = []
     var exposureKey: ExposureKey?
+    /// `replay_trigger_groups`: when present, a session records only once one of them matched and sampled it in.
+    var triggerGroups: [ReplayTriggerGroup] = []
 
     init() {}
 
@@ -32,6 +34,7 @@ struct RemoteReplayConfig: Equatable {
         maskScreens = strings("replay_mask_screens")
         maskTextPatterns = Array(strings("replay_mask_text_patterns").filter { $0.count <= 200 }.prefix(20))
         exposureFields = strings("replay_exposure_fields")
+        triggerGroups = (o["replay_trigger_groups"] as? [[String: Any]] ?? []).compactMap(ReplayTriggerGroup.init(json:))
         if let k = o["replay_exposure_key"] as? [String: Any], let kid = k["kid"] as? String, let n = k["n"] as? String,
            let e = k["e"] as? String, let der = k["pkcs1"] as? String {
             exposureKey = ExposureKey(kid: kid, n: n, e: e, pkcs1: der)

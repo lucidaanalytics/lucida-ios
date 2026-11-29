@@ -17,6 +17,10 @@ public struct AutocaptureConfig: Sendable {
     public var propsAllowList: Set<String> = []
     /// A view marked with this identifier (and its subviews) is never captured; see `UIView.lucidaNoCapture()`.
     public var noCaptureMarker = "lucida-no-capture"
+    /// A view marked with this identifier (and its subviews) still sends `$autocapture` but never `$rageclick`.
+    public var noRageTapMarker = "lucida-no-rage"
+    /// Read `.lucidaLabel(_:)`, `.lucidaNoCapture()` and `.lucidaNoRageTap()` markers when a tap lands in SwiftUI content.
+    public var captureSwiftUIInteractions = true
     public var rageTap = RageTapConfig()
     public init() {}
 }
@@ -53,7 +57,8 @@ final class Autocapture {
 
     private func emit(_ type: String, _ chain: [AutocaptureElement], point: (Double, Double)?) -> WireEvent? {
         guard config.enabled, !chain.contains(where: { $0.tag == config.noCaptureMarker }) else { return nil }
-        let kept = chain.filter { !config.ignoreLabels.contains($0.name) && !($0.label.map(config.ignoreLabels.contains) ?? false) }
+        let noRage = chain.contains { $0.tag == config.noRageTapMarker }
+        let kept = chain.filter { $0.tag != config.noRageTapMarker && !config.ignoreLabels.contains($0.name) && !($0.label.map(config.ignoreLabels.contains) ?? false) }
             .prefix(config.maxElements)
         guard !kept.isEmpty else { return nil }
         let els: [JSONValue] = kept.map { el in
@@ -65,7 +70,7 @@ final class Autocapture {
         }
         let text = els.compactMap { $0.objectValue?["text"] }.first ?? .string("")
         let r = core.capture("$autocapture", ["$event_type": .string(type), "$elements": .array(els), "$el_text": text])
-        if type == "touch", let (x, y) = point, let top = els.first { rage(top, x: x, y: y) }
+        if type == "touch", !noRage, let (x, y) = point, let top = els.first { rage(top, x: x, y: y) }
         return r
     }
 
@@ -80,5 +85,29 @@ final class Autocapture {
             taps = []
             core.capture("$rageclick", ["$event_type": "touch", "$tap_count": .number(Double(near)), "$elements": .array([top])])
         }
+    }
+}
+
+/// What a SwiftUI autocapture modifier marks.
+enum SwiftUITagRole: Sendable, Equatable { case label(String), noCapture, noRageTap }
+
+/// A SwiftUI marker's role and frame in window points (SwiftUI content is not in the UIKit tree; see `SwiftUIAutocapture`).
+struct SwiftUITag {
+    var role: SwiftUITagRole
+    var x, y, width, height: Double
+}
+
+enum SwiftUITags {
+    /// Chain elements for the tags under (x, y), innermost (smallest) first, to put in front of the UIKit chain.
+    static func chain(_ tags: [SwiftUITag], x: Double, y: Double, config: AutocaptureConfig) -> [AutocaptureElement] {
+        tags.filter { x >= $0.x && x < $0.x + $0.width && y >= $0.y && y < $0.y + $0.height }
+            .sorted { $0.width * $0.height < $1.width * $1.height }
+            .map { t -> AutocaptureElement in
+                switch t.role {
+                case let .label(l): return AutocaptureElement(name: l, label: l, props: ["class": "SwiftUI"])
+                case .noCapture: return AutocaptureElement(name: "SwiftUI", tag: config.noCaptureMarker)
+                case .noRageTap: return AutocaptureElement(name: "SwiftUI", tag: config.noRageTapMarker)
+                }
+            }
     }
 }

@@ -1,4 +1,4 @@
-#if canImport(UIKit)
+#if canImport(UIKit) && !os(watchOS)
 import UIKit
 
 /// Screenshot adapter: draws the key window, restores `unmask` regions over `mask` regions, paints `sensitive` regions

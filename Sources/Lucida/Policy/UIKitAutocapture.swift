@@ -1,4 +1,4 @@
-#if canImport(UIKit)
+#if canImport(UIKit) && !os(watchOS)
 import UIKit
 
 /// Feeds taps on the key window to `Autocapture` without swallowing them (the recognizer never cancels or delays
@@ -32,9 +32,17 @@ final class UIKitAutocaptureTap: NSObject, UIGestureRecognizerDelegate {
         guard let w = g.view as? UIWindow else { return }
         let p = g.location(in: w)
         guard let hit = w.hitTest(p, with: nil) else { return }
-        let chain = Self.chain(from: hit)
+        var chain = Self.chain(from: hit)
+        if engine.config.captureSwiftUIInteractions, let host = SwiftUIAutocapture.hostingView(hit) {
+            let tags = SwiftUIAutocapture.tags(in: host, window: w)
+            chain = SwiftUITags.chain(tags, x: p.x, y: p.y, config: engine.config) + chain
+        }
         engine.tap(chain, x: p.x, y: p.y)
+        #if os(tvOS)
+        if hit is UISegmentedControl { engine.change(chain) }  // no UISwitch / UIStepper on tvOS
+        #else
         if hit is UISwitch || hit is UISegmentedControl || hit is UIStepper { engine.change(chain) }
+        #endif
     }
 
     static func chain(from view: UIView) -> [AutocaptureElement] {

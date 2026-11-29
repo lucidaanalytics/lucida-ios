@@ -7,6 +7,10 @@ Pod::Spec.new do |s|
   s.author       = "Lucida"
   s.source       = { :git => "https://github.com/lucidaanalytics/lucida-ios.git", :tag => s.version.to_s }
   s.ios.deployment_target = "15.0"
+  s.osx.deployment_target = "12.0"
+  s.tvos.deployment_target = "15.0"
+  s.watchos.deployment_target = "8.0"
+  s.visionos.deployment_target = "1.0"
   s.swift_version = "5.9"
   s.source_files = "Sources/Lucida/**/*.swift"
 end

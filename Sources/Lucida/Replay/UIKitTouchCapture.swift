@@ -1,4 +1,4 @@
-#if canImport(UIKit)
+#if canImport(UIKit) && !os(watchOS) && !os(tvOS)  // tvOS has focus and remote input, not touches
 import UIKit
 
 /// Observes taps and pans on the key window for replay (LC-EXP-35) without swallowing them:

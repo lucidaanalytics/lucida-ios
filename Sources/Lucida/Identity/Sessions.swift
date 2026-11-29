@@ -18,13 +18,13 @@ final class SessionManager {
         windowId = UUIDv7.make(nowMs: UInt64(clock.now().timeIntervalSince1970 * 1000))
     }
 
-    /// Records activity and returns the current session id, rotating when needed.
+    /// Records activity and returns the current session id, rotating when needed (`force`: always, for `startSession()`).
     @discardableResult
-    func touch() -> (sessionId: String, isNew: Bool) {
+    func touch(force: Bool = false) -> (sessionId: String, isNew: Bool) {
         let now = clock.now().timeIntervalSince1970
         var cur = store.get(Self.key).flatMap { try? JSONDecoder().decode(State.self, from: Data($0.utf8)) }
-        let isNew = cur == nil || now - cur!.last > idle || now - cur!.start > maxAge
-        if isNew || cur == nil { cur = State(id: UUIDv7.make(nowMs: UInt64(now * 1000)), start: now, last: now) }
+        let isNew = force || cur == nil || now - cur!.last > idle || now - cur!.start > maxAge
+        if isNew { cur = State(id: UUIDv7.make(nowMs: UInt64(now * 1000)), start: now, last: now) }
         cur!.last = now
         if let d = try? JSONEncoder().encode(cur!) { store.set(Self.key, String(decoding: d, as: UTF8.self)) }
         return (cur!.id, isNew)

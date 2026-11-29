@@ -10,7 +10,7 @@ public final class LucidaClient: @unchecked Sendable {
     private let autocapture: Autocapture
     private let debugOn: DebugBox
     private let lock: NSRecursiveLock
-    #if canImport(UIKit)
+    #if canImport(UIKit) && !os(watchOS)
     private lazy var autocaptureTap = UIKitAutocaptureTap(engine: autocapture)
     #endif
 
@@ -27,7 +27,7 @@ public final class LucidaClient: @unchecked Sendable {
         flagsService = flags
         guides = GuidesService(core: core, config: config) { flags.get($0)?.isOn ?? false }
         // Recorder events (`$dead_swipe`, `$sensitive_capture`) take the same lock as `capture`.
-        replay = config.disabled ? nil : ReplayRecorder(core: c, config: config, flagEnabled: { flags.get($0)?.isOn ?? false },
+        replay = config.disabled ? nil : ReplayRecorder(core: c, config: config, flagEnabled: { flags.get($0)?.isOn ?? false }, flagValue: { flags.get($0) },
                                                         capture: { e, p in l.lock(); defer { l.unlock() }; _ = c.capture(e, p) })
         guard !config.disabled else { return }
         core.onChange.append { [weak self] c in
@@ -53,7 +53,7 @@ public final class LucidaClient: @unchecked Sendable {
     }
 
     private func attachAutocapture() {
-        #if canImport(UIKit)
+        #if canImport(UIKit) && !os(watchOS)
         if config.autocapture.enabled { autocaptureTap.attach() }
         #endif
     }
@@ -93,6 +93,10 @@ public final class LucidaClient: @unchecked Sendable {
 
     public var distinctId: String { withLock { core.distinctId } }
     public var sessionId: String { withLock { core.sessionId } }
+    /// Start a new session now, whatever the idle and max-age limits say (a new replay recording follows).
+    public func startSession() { withLock { _ = core.startSession() } }
+    /// End the current session; the next event starts a new one.
+    public func endSession() { withLock { core.endSession() } }
     public var queuedEventCount: Int { core.queue.count }
 
     /// `set` / `setOnce` ride on this event as `$set` / `$set_once` (person properties).
@@ -151,7 +155,8 @@ public final class LucidaClient: @unchecked Sendable {
     }
 
     public func alias(_ alias: String, original: String? = nil) { withLock { core.alias(alias, original: original) } }
-    public func reset() { withLock { core.reset() } }
+    /// `resetDeviceId` also forgets the stable `$device_id`.
+    public func reset(resetDeviceId: Bool = false) { withLock { core.reset(resetDeviceId: resetDeviceId) } }
     public func register(_ props: Props) { withLock { core.register(props) } }
     public func registerOnce(_ props: Props) { withLock { core.registerOnce(props) } }
     public func unregister(_ key: String) { withLock { core.unregister(key) } }

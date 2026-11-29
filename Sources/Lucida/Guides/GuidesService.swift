@@ -52,7 +52,7 @@ final class GuidesService: @unchecked Sendable {
     }
 
     private var presenter: GuidePresenter? { config.guides.presenter ?? Self.platformPresenter }
-    #if canImport(UIKit)
+    #if canImport(UIKit) && !os(watchOS)
     private static let platformPresenter: GuidePresenter? = UIKitGuidePresenter()
     #else
     private static let platformPresenter: GuidePresenter? = nil

@@ -1,7 +1,9 @@
-#if canImport(UIKit)
+#if canImport(UIKit) && !os(watchOS)
 import MapKit
 import UIKit
+#if canImport(WebKit)
 import WebKit
+#endif
 
 /// Walks the key window's view tree into a wireframe. Never reads input values: text fields and
 /// secure fields contribute geometry only, and `lucidaSensitive` views drop their text.
@@ -55,7 +57,7 @@ public final class UIKitViewHierarchy: ViewHierarchySource {
         default: kind = .view
         }
         let secure = (v as? UITextField)?.isSecureTextEntry == true || (v as? UITextView)?.isSecureTextEntry == true
-        let sandboxed = maskSandboxed && (v is WKWebView || v is MKMapView)
+        let sandboxed = maskSandboxed && (Self.isWebView(v) || v is MKMapView)
         // P-L12: a listed, non-secure field's value is read for `$sensitive_capture` only; its node stays without text.
         var exposedField = false
         if !secure, let id = v.accessibilityIdentifier, walkFields.contains(id) {
@@ -78,13 +80,26 @@ public final class UIKitViewHierarchy: ViewHierarchySource {
     /// `accessibilityValue`, so typed text cannot leak. The text is starred by the encoder unless masking is off.
     static func swiftUIText(_ host: UIView, unmask: Bool) -> [WireframeNode] {
         let elements = host.accessibilityElements ?? (0..<max(0, host.accessibilityElementCount())).compactMap { host.accessibilityElement(at: $0) }
+        #if os(visionOS)
+        let screen: UICoordinateSpace = host.window ?? host  // no UIScreen on visionOS: frames are window-relative
+        #else
         let screen: UICoordinateSpace = host.window?.screen.coordinateSpace ?? UIScreen.main.coordinateSpace
+        #endif
         return elements.prefix(300).compactMap { e -> WireframeNode? in
             guard let o = e as? NSObject, let label = o.accessibilityLabel, !label.isEmpty else { return nil }
             let f = host.convert(o.accessibilityFrame, from: screen)
             guard f.width > 0, f.height > 0, f.intersects(host.bounds) else { return nil }
             return WireframeNode(kind: .label, x: f.origin.x, y: f.origin.y, width: f.width, height: f.height, text: label, unmask: unmask)
         }
+    }
+
+    /// WebKit is absent on tvOS.
+    private static func isWebView(_ v: UIView) -> Bool {
+        #if canImport(WebKit)
+        return v is WKWebView
+        #else
+        return false
+        #endif
     }
 
     private static func hex(_ c: UIColor) -> String? {

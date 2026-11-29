@@ -1,0 +1,22 @@
+{
+  "description": "Replay trigger groups (remote replay_trigger_groups), identical in every SDK. Apply the steps in order (screen: a screen name on mobile, the page URL in the browser, tested against url_patterns; event: a captured event; flags: the current flag values), then decide for session_id. fired is the first group whose conditions hold and that is sampled in (fnv1a32(session_id + ':' + group id) / 2^32 < sample_rate, see sampling.json), or null.",
+  "cases": [
+    { "name": "a group without conditions always holds", "session_id": "s-1", "groups": [{ "id": "all", "min_duration_ms": 5000 }], "steps": [], "fired": "all", "min_duration_ms": 5000 },
+    { "name": "event group waits for its event", "session_id": "s-1", "groups": [{ "id": "co", "events": ["checkout_failed"] }], "steps": [{ "event": "other" }], "fired": null },
+    { "name": "event group fires on its event", "session_id": "s-1", "groups": [{ "id": "co", "events": ["checkout_failed"] }], "steps": [{ "event": "other" }, { "event": "checkout_failed" }], "fired": "co" },
+    { "name": "screen pattern is a regular expression search", "session_id": "s-1", "groups": [{ "id": "pay", "url_patterns": ["^Checkout"] }], "steps": [{ "screen": "Home" }, { "screen": "CheckoutPayment" }], "fired": "pay" },
+    { "name": "anchored screen pattern does not match elsewhere", "session_id": "s-1", "groups": [{ "id": "pay", "url_patterns": ["^Checkout"] }], "steps": [{ "screen": "MyCheckout" }], "fired": null },
+    { "name": "match all needs every condition", "session_id": "s-1", "groups": [{ "id": "both", "match": "all", "url_patterns": ["Cart"], "events": ["coupon_failed"] }], "steps": [{ "screen": "Cart" }], "fired": null },
+    { "name": "match all fires once every condition held", "session_id": "s-1", "groups": [{ "id": "both", "match": "all", "url_patterns": ["Cart"], "events": ["coupon_failed"] }], "steps": [{ "screen": "Cart" }, { "screen": "Home" }, { "event": "coupon_failed" }], "fired": "both" },
+    { "name": "match any (default) needs one condition", "session_id": "s-1", "groups": [{ "id": "both", "url_patterns": ["Cart"], "events": ["coupon_failed"] }], "steps": [{ "event": "coupon_failed" }], "fired": "both" },
+    { "name": "flag variant must be exact", "session_id": "s-1", "groups": [{ "id": "exp", "flag": { "key": "new-ui", "variant": "b" } }], "steps": [{ "flags": { "new-ui": "a" } }], "fired": null },
+    { "name": "flag variant matches", "session_id": "s-1", "groups": [{ "id": "exp", "flag": { "key": "new-ui", "variant": "b" } }], "steps": [{ "flags": { "new-ui": "b" } }], "fired": "exp" },
+    { "name": "flag without variant: the string false is off", "session_id": "s-1", "groups": [{ "id": "f", "flag": { "key": "beta" } }], "steps": [{ "flags": { "beta": "false" } }], "fired": null },
+    { "name": "flag without variant: true is on", "session_id": "s-1", "groups": [{ "id": "f", "flag": { "key": "beta" } }], "steps": [{ "flags": { "beta": true } }], "fired": "f" },
+    { "name": "event filter properties must match", "session_id": "s-1", "groups": [{ "id": "big", "event_filters": [{ "event": "purchase", "properties": [{ "key": "amount", "op": "gt", "value": 100 }] }] }], "steps": [{ "event": "purchase", "properties": { "amount": 50 } }], "fired": null },
+    { "name": "event filter fires on a matching event", "session_id": "s-1", "groups": [{ "id": "big", "event_filters": [{ "event": "purchase", "properties": [{ "key": "amount", "op": "gt", "value": 100 }] }] }], "steps": [{ "event": "purchase", "properties": { "amount": 50 } }, { "event": "purchase", "properties": { "amount": 150 } }], "fired": "big" },
+    { "name": "sampling is per group: a sampled-out group is skipped", "session_id": "0190ffff-0000-7000-8000-000000000001", "groups": [{ "id": "checkout", "sample_rate": 0.9 }, { "id": "pricing", "sample_rate": 0.9 }], "steps": [], "fired": "pricing" },
+    { "name": "sampled in at 0.5", "session_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", "groups": [{ "id": "checkout", "sample_rate": 0.5 }], "steps": [], "fired": "checkout" },
+    { "name": "sample rate 0 never records", "session_id": "s-1", "groups": [{ "id": "all", "sample_rate": 0 }], "steps": [], "fired": null }
+  ]
+}

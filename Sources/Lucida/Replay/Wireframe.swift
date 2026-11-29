@@ -41,6 +41,13 @@ public struct ReplayConfig {
     public var maskTextPatterns: [String] = []
     /// `$dead_swipe` when a swipe of 48 pt or more changed nothing on screen (UIKit source only).
     public var captureDeadSwipes = true
+    /// Opt-in: record method, URL (query values and fragment stripped), status and duration of `URLSession` requests into
+    /// the replay only, never as analytics events and never headers or bodies (`LucidaURLProtocol`; custom sessions add it
+    /// to `protocolClasses`). Request telemetry for monitoring belongs in Watchtower.
+    public var captureNetwork = false
+    /// Opt-in: mirror lines written to stdout / stderr (`print`, `NSLog` in the simulator) into the replay console.
+    /// Text is withheld while `maskText` is on.
+    public var captureLogs = false
     /// `.screenshot` sends masked JPEG frames instead of wireframes (masks are painted before encoding, on device).
     public var mode: ReplayMode = .wireframe
     /// JPEG quality 0...1 for `.screenshot`.

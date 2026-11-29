@@ -287,6 +287,28 @@ final class AutocaptureTests: XCTestCase {
         for _ in 0..<4 { o.tap([btn], x: 1, y: 1) }
         XCTAssertEqual(names.filter { $0 == "$rageclick" }.count, 1)
     }
+
+    func testSwiftUITagsBuildChainInnermostFirstAndHonourFlags() throws {
+        var cfg = AutocaptureConfig(); cfg.enabled = true
+        let card = SwiftUITag(role: .label("card"), x: 0, y: 0, width: 200, height: 200)
+        let buy = SwiftUITag(role: .label("Buy"), x: 10, y: 10, width: 50, height: 20)
+        let chain = SwiftUITags.chain([card, buy], x: 20, y: 15, config: cfg)
+        XCTAssertEqual(chain.map(\.name), ["Buy", "card"])
+        XCTAssertEqual(SwiftUITags.chain([card, buy], x: 100, y: 100, config: cfg).map(\.name), ["card"])
+        let core = makeCore()
+        var names: [String] = []
+        core.onCaptured.append { names.append($0.event) }
+        let a = engine(cfg, core)
+        XCTAssertEqual(try XCTUnwrap(a.tap(chain, x: 20, y: 15)).properties["$el_text"], "Buy")
+        let noCap = SwiftUITags.chain([card, SwiftUITag(role: .noCapture, x: 0, y: 0, width: 100, height: 100)], x: 5, y: 5, config: cfg)
+        XCTAssertNil(a.tap(noCap, x: 5, y: 5))
+        let noRage = SwiftUITags.chain([buy, SwiftUITag(role: .noRageTap, x: 0, y: 0, width: 100, height: 100)], x: 20, y: 15, config: cfg)
+        for _ in 0..<4 { a.tap(noRage, x: 20, y: 15) }
+        XCTAssertEqual(names.filter { $0 == "$rageclick" }.count, 0)
+        XCTAssertEqual(names.filter { $0 == "$autocapture" }.count, 5)
+        let els = try XCTUnwrap(a.tap(noRage, x: 20, y: 15)?.properties["$elements"]?.arrayValue)
+        XCTAssertEqual(els.compactMap { $0.objectValue?["tag_name"] }, ["Buy"])
+    }
 }
 
 final class ReplayPrivacyTests: XCTestCase {

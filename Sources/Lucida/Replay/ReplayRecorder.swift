@@ -7,6 +7,8 @@ import Foundation
 ///
 /// Gates, in order: consent, project kill switch + sample rate (`GET /v1/config`, tightening only), linked flag,
 /// pause, screen allow/deny list, then the minimum duration (chunks wait in memory; dropped if the session ends first).
+/// With project trigger groups (`replay_trigger_groups`), a matched and sampled-in group replaces the plain sample rate
+/// and its `min_duration_ms` raises the minimum; events, screens and flags feed the groups.
 final class ReplayRecorder: @unchecked Sendable {
     private let core: Core
     private let config: LucidaConfig
@@ -14,6 +16,9 @@ final class ReplayRecorder: @unchecked Sendable {
     private let screenshots: ScreenshotSource?
     private let transport: HTTPTransport
     private let flagEnabled: (String) -> Bool
+    private let flagValue: (String) -> FlagValue?
+    private var triggers = ReplayTriggers([])
+    private var triggerSession: String?
     /// Analytics events from the recorder (`$dead_swipe`, `$sensitive_capture`); the client routes them through its lock.
     private let emit: (String, Props) -> Void
     private let sensitive = SensitiveCapture()
@@ -43,15 +48,18 @@ final class ReplayRecorder: @unchecked Sendable {
     /// Touch events since the last chunk; shipped on the next tick, after any new snapshot.
     private var touches: [JSONValue] = []
     private static let maxTouches = 500
-    #if canImport(UIKit)
+    private let logCapture = ReplayLogCapture()
+    #if canImport(UIKit) && !os(watchOS) && !os(tvOS)
     private lazy var touchCapture = UIKitTouchCapture(recorder: self)
     #endif
 
-    init?(core: Core, config: LucidaConfig, flagEnabled: @escaping (String) -> Bool = { _ in false }, capture: ((String, Props) -> Void)? = nil) {
+    init?(core: Core, config: LucidaConfig, flagEnabled: @escaping (String) -> Bool = { _ in false },
+          flagValue: @escaping (String) -> FlagValue? = { _ in nil }, capture: ((String, Props) -> Void)? = nil) {
         guard config.replay.enabled, let src = config.replay.source ?? Self.platformSource(config.replay) else { return nil }
         self.core = core
         self.config = config
         self.flagEnabled = flagEnabled
+        self.flagValue = flagValue
         emit = capture ?? { [core] e, p in _ = core.capture(e, p) }
         patterns = ReplayMasking.compile(config.replay.maskTextPatterns)
         source = src
@@ -62,13 +70,14 @@ final class ReplayRecorder: @unchecked Sendable {
             store: config.queueCipher.map { EncryptedStore(config.store, cipher: $0, keys: [ReplaySpool.key], prefixes: ["\(ReplaySpool.key)."]) } ?? config.store,
             budget: config.replay.spoolBudgetBytes
         ) { sid, chunks, bytes in log("replay spool over budget: dropped session \(sid) (\(chunks) chunks, \(bytes) bytes)") }
+        core.onCaptured.append { [weak self] e in self?.lock.locked { self?.triggers.event(e.event, e.properties) } }
     }
 
     /// Erase every spilled chunk (opt-out, reset).
     func clearSpool() { spool.clear() }
 
     private static func platformSource(_ c: ReplayConfig) -> ViewHierarchySource? {
-        #if canImport(UIKit)
+        #if canImport(UIKit) && !os(watchOS)
         return UIKitViewHierarchy(captureInputText: !c.maskAllTextInputs, maskSandboxedViews: c.maskSandboxedViews)
         #else
         return nil
@@ -76,14 +85,14 @@ final class ReplayRecorder: @unchecked Sendable {
     }
 
     private static func platformScreenshots() -> ScreenshotSource? {
-        #if canImport(UIKit)
+        #if canImport(UIKit) && !os(watchOS)
         return UIKitScreenshot()
         #else
         return nil
         #endif
     }
 
-    func setScreen(_ name: String) { lock.lock(); screen = name; lock.unlock() }
+    func setScreen(_ name: String) { lock.locked { screen = name; triggers.screen(name) } }
 
     /// A tap at window point (x, y) (LC-EXP-35). Needs replay consent; never records what was typed.
     func tap(x: Double, y: Double) { addTouch { RRWebWireframe.tap($0, x: x, y: y, at: $1) } }
@@ -103,14 +112,34 @@ final class ReplayRecorder: @unchecked Sendable {
         }
     }
 
+    /// A replay-only `network` / `console` entry (rrweb custom event), shipped with the next chunk like touches.
+    func telemetry(_ tag: String, _ payload: JSONValue) { addTouch { _, ms in RRWebWireframe.custom(tag, payload, at: ms) } }
+
+    private func startTelemetry() {
+        if config.replay.captureNetwork {
+            ReplayTelemetrySink.set({ [weak self] tag, payload in self?.telemetry(tag, payload) }, ownHost: config.apiHost.host)
+            URLProtocol.registerClass(LucidaURLProtocol.self)
+        }
+        if config.replay.captureLogs {
+            let masked = config.replay.maskText
+            logCapture.start { [weak self] level, line in self?.telemetry("console", ReplayTelemetry.console(level: level, line: line, masked: masked)) }
+        }
+    }
+
+    private func stopTelemetry() {
+        if config.replay.captureNetwork { URLProtocol.unregisterClass(LucidaURLProtocol.self); ReplayTelemetrySink.set(nil, ownHost: nil) }
+        if config.replay.captureLogs { logCapture.stop() }
+    }
+
     func start() {
         lock.lock(); defer { lock.unlock() }
         guard task == nil else { return }
+        startTelemetry()
         let interval = config.replay.snapshotInterval
         let watchTouches = config.replay.captureTouches && config.replay.source == nil  // only with the real UIKit source
         task = Task { [weak self] in
             while !Task.isCancelled {
-                #if canImport(UIKit)
+                #if canImport(UIKit) && !os(watchOS) && !os(tvOS)
                 if watchTouches, let tc = self?.touchCapture { await tc.attach() }  // main actor hop; follows key-window changes, no-op when unchanged
                 #endif
                 await self?.tick()
@@ -120,6 +149,7 @@ final class ReplayRecorder: @unchecked Sendable {
     }
 
     func stop() { lock.lock(); task?.cancel(); task = nil; lock.unlock()
+        stopTelemetry()
         // Held chunks never went out: give their seq numbers back so the stream stays gapless. Pending uploads stay.
         if let m = spool.removeHeld().filter({ $0.sid == lastSession }).map(\.seq).min() { seq = m }
     }
@@ -130,7 +160,7 @@ final class ReplayRecorder: @unchecked Sendable {
 
     /// Loop running and not paused, consent allows it, this session is sampled in, the linked flag (if any) is on and the screen is allowed.
     var isActive: Bool {
-        lock.locked { task != nil && !paused } && core.consent.analytics && core.consent.replay && sampled(core.sessionId) && gateOpen(lock.locked { screen })
+        lock.locked { task != nil && !paused } && core.consent.analytics && core.consent.replay && admitted(core.sessionId).ok && gateOpen(lock.locked { screen })
     }
 
     private func gateOpen(_ screen: String) -> Bool {
@@ -147,7 +177,7 @@ final class ReplayRecorder: @unchecked Sendable {
         let r = await config.transport.send(HTTPRequest(url: url, method: "GET"))
         guard (200..<300).contains(r.status), let rc = RemoteReplayConfig(json: r.body) else { return }  // unreachable config: local settings stand
         let compiled = ReplayMasking.compile(config.replay.maskTextPatterns + rc.maskTextPatterns)
-        lock.locked { remote = rc; patterns = compiled }
+        lock.locked { remote = rc; patterns = compiled; triggers = ReplayTriggers(rc.triggerGroups); triggerSession = nil }
     }
 
     /// P-M17: the local list plus the project's `replay_mask_screens`.
@@ -198,6 +228,20 @@ final class ReplayRecorder: @unchecked Sendable {
         if let props { emit("$dead_swipe", props) }
     }
 
+    /// Whether this session records, and the trigger group's minimum duration. Without trigger groups: the sample rate.
+    /// Flag values are read before taking the lock (a read can capture an exposure, which feeds the triggers).
+    private func admitted(_ sid: String) -> (ok: Bool, minMs: Int) {
+        let keys = lock.locked { triggers.groups.compactMap(\.flagKey) }
+        let values = Dictionary(keys.map { ($0, flagValue($0)) }, uniquingKeysWith: { a, _ in a })
+        return lock.locked {
+            if triggers.isEmpty { return (sampled(sid), 0) }
+            if triggerSession != sid { triggerSession = sid; triggers.reset(); triggers.screen(screen) }
+            triggers.flags { values[$0] ?? nil }
+            let g = triggers.decide(sessionId: sid)
+            return (g != nil, g?.minDurationMs ?? 0)
+        }
+    }
+
     /// Stable per session: the same session id always gets the same answer.
     func sampled(_ sessionId: String) -> Bool {
         let r = ReplayPolicy.sampleRate(local: config.replay.sampleRate, remote: remote)
@@ -220,7 +264,8 @@ final class ReplayRecorder: @unchecked Sendable {
         await loadRemote()
         let (name, isPaused) = lock.locked { (screen, paused) }
         let sid = core.sessionId
-        guard sampled(sid) else { return }
+        let admission = admitted(sid)
+        guard admission.ok else { return }
         guard !isPaused, gateOpen(name) else {
             // Leaving a gated screen: the next allowed tick starts from a fresh snapshot; touches on it are dropped.
             lock.locked { lastSnap = nil; touches = [] }
@@ -265,7 +310,7 @@ final class ReplayRecorder: @unchecked Sendable {
                 lock.locked { lastSnap = snap }
             }
         }
-        let minMs = ReplayPolicy.minDurationMs(local: config.replay.minDurationMs, remote: remote)
+        let minMs = max(ReplayPolicy.minDurationMs(local: config.replay.minDurationMs, remote: remote), admission.minMs)
         let holding = minMs > 0 && now.timeIntervalSince(sessionStart) * 1000 < Double(minMs)
         if !events.isEmpty { store(events, sessionId: sid, held: holding) }
         if holding { return }

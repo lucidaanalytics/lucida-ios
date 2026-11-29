@@ -131,6 +131,13 @@ final class IdentityTests: XCTestCase {
         let post = events(t, "post_reset")[0]
         XCTAssertNil((post["properties"] as! [String: Any])["plan"])
         XCTAssertNil(post["$groups"])
+        let device = (after["properties"] as! [String: Any])["$device_id"] as? String
+        XCTAssertEqual(device?.count, 36)
+        XCTAssertEqual((post["properties"] as! [String: Any])["$device_id"] as? String, device, "survives reset")
+        c.reset(resetDeviceId: true)
+        c.capture("new_device")
+        await c.flush()
+        XCTAssertNotEqual((events(t, "new_device")[0]["properties"] as! [String: Any])["$device_id"] as? String, device)
     }
 
     func testSessionRotatesAfterIdle() {
@@ -143,6 +150,17 @@ final class IdentityTests: XCTestCase {
         let next = s.touch()
         XCTAssertNotEqual(next.sessionId, first.sessionId)
         XCTAssertTrue(next.isNew)
+    }
+
+    func testManualSessionStartAndEnd() {
+        let c = LucidaClient(config: makeConfig(transport: FakeTransport(), store: MemoryKeyValueStore()))
+        let first = c.sessionId
+        XCTAssertEqual(c.sessionId, first)
+        c.startSession()
+        let second = c.sessionId
+        XCTAssertNotEqual(second, first)
+        c.endSession()
+        XCTAssertNotEqual(c.sessionId, second)
     }
 }
 

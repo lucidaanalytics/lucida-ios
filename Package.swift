@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Lucida",
-    platforms: [.iOS(.v15), .macOS(.v12)],
+    platforms: [.iOS(.v15), .macOS(.v12), .tvOS(.v15), .watchOS(.v8), .visionOS(.v1)],
     products: [
         .library(name: "Lucida", targets: ["Lucida"]),
         .library(name: "LucidaOpenFeature", targets: ["LucidaOpenFeature"]),

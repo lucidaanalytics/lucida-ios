@@ -12,7 +12,7 @@ public extension View {
     func lucidaUnmask() -> some View { background(LucidaMarker(role: .unmask)) }
 }
 
-#if canImport(UIKit)
+#if canImport(UIKit) && !os(watchOS)
 import UIKit
 
 /// Invisible UIKit view the wireframe walker reads (SwiftUI content itself is not in the UIKit tree); see `MarkerRegions`.

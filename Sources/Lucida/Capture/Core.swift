@@ -66,6 +66,21 @@ final class Core {
     var anonDistinctId: String? { identity.priorAnonId }
     var groups: [String: String]? { groupState.all }
     var sessionId: String { session.touch().sessionId }
+    /// New session id now (replay starts a new recording on the next frame, as on any rotation).
+    @discardableResult
+    func startSession() -> String { session.touch(force: true).sessionId }
+    /// Forget the session id; the next event starts a fresh one.
+    func endSession() { session.reset() }
+
+    private static let deviceKey = "lc_device_id"
+    /// Stable per-install id stamped as `$device_id` (unique devices, device-bucketed flags). Consent-gated
+    /// store; survives `reset()` (it names the device, not the user) unless `resetDeviceId` is passed.
+    var deviceId: String {
+        if let d = gated.get(Self.deviceKey), !d.isEmpty { return d }
+        let d = UUIDv7.make(nowMs: UInt64(clock.now().timeIntervalSince1970 * 1000))
+        gated.set(Self.deviceKey, d)
+        return d
+    }
 
     @discardableResult
     func capture(_ event: String, _ extra: Props = [:], set: Props? = nil, setOnce: Props? = nil, unset: [String]? = nil) -> WireEvent? {
@@ -82,6 +97,7 @@ final class Core {
         p.merge(extra) { _, new in new }
         p["$session_id"] = .string(s.sessionId)
         p["$window_id"] = .string(session.windowId)
+        p["$device_id"] = .string(deviceId)
         p["$lib"] = .string(libName)
         p["$lib_version"] = .string(libVersion)
         if person.personless(event) { p["$process_person_profile"] = .bool(false) }
@@ -129,7 +145,8 @@ final class Core {
         return capture("$deep_link_opened", p)
     }
 
-    func reset() {
+    func reset(resetDeviceId: Bool = false) {
+        if resetDeviceId { gated.remove(Self.deviceKey) }
         person.reset()
         identity.reset(); props.clear(); groupState.clear(); session.reset()
         emit(.reset)

@@ -1,4 +1,4 @@
-#if canImport(UIKit)
+#if canImport(UIKit) && !os(watchOS)
 import UIKit
 
 /// Anchored guide steps on iOS (N-DAP-10): the step points at the view whose `accessibilityIdentifier` is its

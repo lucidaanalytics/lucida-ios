@@ -85,6 +85,11 @@ enum RRWebWireframe {
         return event(3, ms, ["source": 6, "positions": .array(pos)])
     }
 
+    /// rrweb custom event (type 5), the shape the browser recorder uses for its `network` and `console` entries.
+    static func custom(_ tag: String, _ payload: JSONValue, at ms: Int64) -> JSONValue {
+        event(5, ms, ["tag": .string(tag), "payload": payload])
+    }
+
     private static func event(_ type: Int, _ ms: Int64, _ data: Props) -> JSONValue {
         .object(["type": .number(Double(type)), "timestamp": .number(Double(ms)), "data": .object(data)])
     }

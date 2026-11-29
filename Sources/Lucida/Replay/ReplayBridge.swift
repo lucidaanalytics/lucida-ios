@@ -12,7 +12,7 @@ public enum ReplayBridge {
                                maskSandboxedViews: Bool = true, screenshotQuality: Double? = nil, maskScreen: Bool = false,
                                maskTextPatterns: [String] = [], source: ViewHierarchySource? = nil,
                                screenshots: ScreenshotSource? = nil, at ms: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> String? {
-        #if canImport(UIKit)
+        #if canImport(UIKit) && !os(watchOS)
         let src = source ?? UIKitViewHierarchy(captureInputText: !maskAllTextInputs, maskSandboxedViews: maskSandboxedViews)
         #else
         guard let src = source else { return nil }
@@ -23,7 +23,7 @@ public enum ReplayBridge {
         let mt = maskText || maskScreen, mi = maskAllTextInputs || maskScreen, mim = maskAllImages || maskScreen
         var full = RRWebWireframe.fullSnapshot(snap, maskText: mt, maskInputs: mi, maskImages: mim, at: ms)
         if let quality = screenshotQuality {
-            #if canImport(UIKit)
+            #if canImport(UIKit) && !os(watchOS)
             let shooter = screenshots ?? UIKitScreenshot()
             #else
             guard let shooter = screenshots else { return nil }
